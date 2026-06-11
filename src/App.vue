@@ -170,6 +170,8 @@ const goToStep = (step: StepType) => {
         :title="meetingData.title"
         :date="meetingData.date"
         :time="meetingData.time"
+        :initial-topics="meetingData.topics"
+        :initial-decisions="meetingData.decisions"
         @next="handleAnnotate"
       />
 

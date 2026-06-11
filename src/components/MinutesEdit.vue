@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed } from 'vue'
+import { ref, computed, watch } from 'vue'
 import { Edit3, Eye, Sparkles } from 'lucide-vue-next'
 import type { Speech, Attendee, Topic, Decision } from '@/types'
 
@@ -22,6 +22,13 @@ const emit = defineEmits<{
 
 const viewMode = ref<'preview' | 'edit'>('preview')
 const minutes = ref('')
+const hasManualEdit = ref(false)
+
+watch(minutes, (newVal, oldVal) => {
+  if (newVal !== oldVal && oldVal) {
+    hasManualEdit.value = true
+  }
+})
 
 const formatDate = (dateStr: string) => {
   const date = new Date(dateStr)
@@ -58,7 +65,16 @@ const getMergedSpeeches = () => {
   return result
 }
 
+const handleRegenerate = () => {
+  if (hasManualEdit.value) {
+    const confirm = window.confirm('重新生成纪要将会覆盖您已编辑的内容，确定要继续吗？')
+    if (!confirm) return
+  }
+  autoGenerateMinutes()
+}
+
 const autoGenerateMinutes = () => {
+  
   const mergedSpeeches = getMergedSpeeches()
   
   let content = `# ${props.title}会议纪要
@@ -145,7 +161,7 @@ if (!minutes.value) {
       <div class="flex items-center justify-between px-4 py-3 border-b bg-gray-50">
         <div class="flex items-center gap-2">
           <button
-            @click="autoGenerateMinutes"
+            @click="handleRegenerate"
             class="flex items-center gap-1 px-3 py-1.5 text-sm text-blue-600 bg-blue-50 rounded-lg hover:bg-blue-100 transition-colors"
           >
             <Sparkles class="w-4 h-4" />

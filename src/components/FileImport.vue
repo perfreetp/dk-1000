@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { ref } from 'vue'
-import { Upload, FileText, Mic, File } from 'lucide-vue-next'
+import { ref, watch, computed } from 'vue'
+import { Upload, FileText, Mic, File, Calendar, Clock, Users, Hash, CheckCircle, Trash2, Edit3 } from 'lucide-vue-next'
 import type { Speech, Attendee } from '@/types'
 
 const emit = defineEmits<{
@@ -13,6 +13,13 @@ const title = ref('')
 const date = ref(new Date().toISOString().split('T')[0])
 const time = ref('10:00')
 const fileName = ref('')
+const topics = ref<string[]>([])
+const decisions = ref<string[]>([])
+const attendees = ref<Attendee[]>([])
+
+const hasRecognition = computed(() => {
+  return title.value || topics.value.length > 0 || decisions.value.length > 0 || attendees.value.length > 0
+})
 
 const handleFileUpload = (event: Event) => {
   const target = event.target as HTMLInputElement
@@ -22,10 +29,24 @@ const handleFileUpload = (event: Event) => {
     const reader = new FileReader()
     reader.onload = (e) => {
       rawText.value = e.target?.result as string
-      extractMeetingInfo(rawText.value)
+      recognizeAllInfo(rawText.value)
     }
     reader.readAsText(file)
   }
+}
+
+watch(rawText, (newText) => {
+  if (newText.trim()) {
+    recognizeAllInfo(newText)
+  }
+})
+
+const recognizeAllInfo = (text: string) => {
+  extractMeetingInfo(text)
+  topics.value = extractTopics(text)
+  decisions.value = extractDecisions(text)
+  const speeches = parseSpeeches(text)
+  attendees.value = extractAttendees(speeches)
 }
 
 const parseSpeeches = (text: string): Speech[] => {
@@ -157,6 +178,22 @@ const handleImport = () => {
   })
 }
 
+const removeTopic = (index: number) => {
+  topics.value.splice(index, 1)
+}
+
+const removeDecision = (index: number) => {
+  decisions.value.splice(index, 1)
+}
+
+const updateTopic = (index: number, value: string) => {
+  topics.value[index] = value
+}
+
+const updateDecision = (index: number, value: string) => {
+  decisions.value[index] = value
+}
+
 const loadExample = () => {
   rawText.value = `会议主题: 项目周例会
 会议时间: 2024年1月15日 10:00
@@ -176,7 +213,7 @@ const loadExample = () => {
 钱七: 目前测试用例覆盖率只有50%，需要增加到80%以上才能保证质量。
 李四: 技术方面，第三方API的稳定性还需要进一步验证。
 张三: 好的，今天的会议就到这里。下周继续推进各项工作。`
-  extractMeetingInfo(rawText.value)
+  recognizeAllInfo(rawText.value)
 }
 </script>
 
@@ -278,7 +315,7 @@ const loadExample = () => {
 
 系统会自动识别：
 - 会议主题（会议主题/会议名称/主题）
-- 会议时间（YYYY-MM-DD HH:MM）
+- 会议时间（YYYY-MM-DD HH:MM 或 YYYY年MM月DD日 HH:MM）
 - 讨论议题（讨论议题/会议议程/议题）
 - 决议事项（决定/决议/同意/采用）"
               class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent outline-none resize-none"
@@ -299,6 +336,111 @@ const loadExample = () => {
               <Upload class="w-5 h-5" />
               <span>开始处理</span>
             </button>
+          </div>
+        </div>
+      </div>
+
+      <div v-if="hasRecognition" class="bg-white rounded-lg shadow-sm p-6">
+        <h3 class="font-medium text-gray-700 mb-4 flex items-center gap-2">
+          <Edit3 class="w-5 h-5 text-blue-500" />
+          <span>识别结果预览（可编辑）</span>
+        </h3>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div class="p-3 bg-gray-50 rounded-lg">
+            <div class="flex items-center gap-2 text-sm text-gray-500 mb-2">
+              <FileText class="w-4 h-4" />
+              <span>会议主题</span>
+            </div>
+            <p class="font-medium text-gray-800">{{ title || '未识别' }}</p>
+          </div>
+
+          <div class="p-3 bg-gray-50 rounded-lg">
+            <div class="flex items-center gap-2 text-sm text-gray-500 mb-2">
+              <Calendar class="w-4 h-4" />
+              <span>会议日期</span>
+            </div>
+            <p class="font-medium text-gray-800">{{ date }}</p>
+          </div>
+
+          <div class="p-3 bg-gray-50 rounded-lg">
+            <div class="flex items-center gap-2 text-sm text-gray-500 mb-2">
+              <Clock class="w-4 h-4" />
+              <span>会议时间</span>
+            </div>
+            <p class="font-medium text-gray-800">{{ time }}</p>
+          </div>
+
+          <div class="p-3 bg-gray-50 rounded-lg">
+            <div class="flex items-center gap-2 text-sm text-gray-500 mb-2">
+              <Users class="w-4 h-4" />
+              <span>参会人员</span>
+            </div>
+            <div class="flex flex-wrap gap-1">
+              <span
+                v-for="attendee in attendees"
+                :key="attendee.id"
+                class="px-2 py-0.5 text-xs bg-blue-100 text-blue-700 rounded"
+              >
+                {{ attendee.name }}
+                <span v-if="attendee.role" class="text-blue-500">({{ attendee.role }})</span>
+              </span>
+              <span v-if="attendees.length === 0" class="text-gray-400 text-sm">未识别</span>
+            </div>
+          </div>
+        </div>
+
+        <div v-if="topics.length > 0" class="mt-4">
+          <div class="flex items-center gap-2 text-sm text-gray-500 mb-2">
+            <Hash class="w-4 h-4" />
+            <span>讨论议题</span>
+          </div>
+          <div class="space-y-2">
+            <div
+              v-for="(topic, index) in topics"
+              :key="index"
+              class="flex items-center gap-2 p-2 bg-blue-50 rounded-lg"
+            >
+              <input
+                :value="topic"
+                @input="updateTopic(index, ($event.target as HTMLInputElement).value)"
+                type="text"
+                class="flex-1 px-2 py-1 text-sm border border-transparent bg-transparent focus:border-blue-300 focus:bg-white rounded outline-none"
+              />
+              <button
+                @click="removeTopic(index)"
+                class="p-1 text-gray-400 hover:text-red-500 transition-colors"
+              >
+                <Trash2 class="w-3 h-3" />
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div v-if="decisions.length > 0" class="mt-4">
+          <div class="flex items-center gap-2 text-sm text-gray-500 mb-2">
+            <CheckCircle class="w-4 h-4" />
+            <span>决议事项</span>
+          </div>
+          <div class="space-y-2">
+            <div
+              v-for="(decision, index) in decisions"
+              :key="index"
+              class="flex items-center gap-2 p-2 bg-green-50 rounded-lg"
+            >
+              <input
+                :value="decision"
+                @input="updateDecision(index, ($event.target as HTMLInputElement).value)"
+                type="text"
+                class="flex-1 px-2 py-1 text-sm border border-transparent bg-transparent focus:border-green-300 focus:bg-white rounded outline-none"
+              />
+              <button
+                @click="removeDecision(index)"
+                class="p-1 text-gray-400 hover:text-red-500 transition-colors"
+              >
+                <Trash2 class="w-3 h-3" />
+              </button>
+            </div>
           </div>
         </div>
       </div>

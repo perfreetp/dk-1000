@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue'
-import { Highlighter, Merge, Users, Calendar, Hash, CheckCircle, Undo2 } from 'lucide-vue-next'
+import { Highlighter, Merge, Users, Calendar, Hash, CheckCircle, Undo2, Edit3, Save } from 'lucide-vue-next'
 import type { Speech, Attendee, Topic, Decision } from '@/types'
 
 const props = defineProps<{
@@ -9,6 +9,8 @@ const props = defineProps<{
   title: string
   date: string
   time: string
+  initialTopics?: Topic[]
+  initialDecisions?: Decision[]
 }>()
 
 const emit = defineEmits<{
@@ -23,13 +25,55 @@ const emit = defineEmits<{
   }): void
 }>()
 
-const topics = ref<Topic[]>([])
-const decisions = ref<Decision[]>([])
+const topics = ref<Topic[]>(props.initialTopics || [])
+const decisions = ref<Decision[]>(props.initialDecisions || [])
 const newTopicTitle = ref('')
 const newTopicDesc = ref('')
 const newDecision = ref('')
 const selectedTopicId = ref('')
 const mergedGroups = ref<Map<string, Speech[]>>(new Map())
+
+const editingTopicId = ref<string | null>(null)
+const editingTopicTitle = ref('')
+const editingTopicDesc = ref('')
+const editingDecisionId = ref<string | null>(null)
+const editingDecisionContent = ref('')
+
+const startEditTopic = (topic: Topic) => {
+  editingTopicId.value = topic.id
+  editingTopicTitle.value = topic.title
+  editingTopicDesc.value = topic.description || ''
+}
+
+const saveTopicEdit = () => {
+  const topic = topics.value.find(t => t.id === editingTopicId.value)
+  if (topic) {
+    topic.title = editingTopicTitle.value
+    topic.description = editingTopicDesc.value
+  }
+  editingTopicId.value = null
+}
+
+const cancelTopicEdit = () => {
+  editingTopicId.value = null
+}
+
+const startEditDecision = (decision: Decision) => {
+  editingDecisionId.value = decision.id
+  editingDecisionContent.value = decision.content
+}
+
+const saveDecisionEdit = () => {
+  const decision = decisions.value.find(d => d.id === editingDecisionId.value)
+  if (decision) {
+    decision.content = editingDecisionContent.value
+  }
+  editingDecisionId.value = null
+}
+
+const cancelDecisionEdit = () => {
+  editingDecisionId.value = null
+}
 
 const highlightedSpeeches = computed(() => props.speeches.filter(s => s.highlighted && !s.merged))
 
@@ -229,18 +273,60 @@ const handleNext = () => {
           <div
             v-for="topic in topics"
             :key="topic.id"
-            class="p-3 bg-gray-50 rounded-lg flex items-center justify-between"
+            class="p-3 bg-gray-50 rounded-lg"
           >
-            <div>
-              <p class="font-medium text-gray-800">{{ topic.title }}</p>
-              <p v-if="topic.description" class="text-sm text-gray-500">{{ topic.description }}</p>
-            </div>
-            <button
-              @click="removeTopic(topic.id)"
-              class="text-red-500 hover:text-red-600"
-            >
-              ×
-            </button>
+            <template v-if="editingTopicId === topic.id">
+              <input
+                v-model="editingTopicTitle"
+                type="text"
+                class="w-full px-2 py-1 text-sm border border-blue-300 rounded mb-1 focus:outline-none"
+              />
+              <input
+                v-model="editingTopicDesc"
+                type="text"
+                placeholder="议题描述（可选）"
+                class="w-full px-2 py-1 text-sm border border-blue-300 rounded mb-2 focus:outline-none"
+              />
+              <div class="flex justify-end gap-2">
+                <button
+                  @click="saveTopicEdit"
+                  class="p-1 text-green-600 hover:text-green-700"
+                  title="保存"
+                >
+                  <Save class="w-4 h-4" />
+                </button>
+                <button
+                  @click="cancelTopicEdit"
+                  class="p-1 text-gray-500 hover:text-gray-600"
+                  title="取消"
+                >
+                  ×
+                </button>
+              </div>
+            </template>
+            <template v-else>
+              <div class="flex items-center justify-between">
+                <div>
+                  <p class="font-medium text-gray-800">{{ topic.title }}</p>
+                  <p v-if="topic.description" class="text-sm text-gray-500">{{ topic.description }}</p>
+                </div>
+                <div class="flex items-center gap-2">
+                  <button
+                    @click="startEditTopic(topic)"
+                    class="p-1 text-blue-500 hover:text-blue-600"
+                    title="编辑"
+                  >
+                    <Edit3 class="w-4 h-4" />
+                  </button>
+                  <button
+                    @click="removeTopic(topic.id)"
+                    class="text-red-500 hover:text-red-600"
+                  >
+                    ×
+                  </button>
+                </div>
+              </div>
+            </template>
           </div>
 
           <div v-if="topics.length === 0" class="text-center py-8 text-gray-400">
@@ -280,20 +366,56 @@ const handleNext = () => {
           <div
             v-for="decision in decisions"
             :key="decision.id"
-            class="p-3 bg-green-50 rounded-lg flex items-center justify-between"
+            class="p-3 bg-green-50 rounded-lg"
           >
-            <div>
-              <p class="text-gray-800">{{ decision.content }}</p>
-              <p class="text-xs text-gray-500">
-                {{ topics.find(t => t.id === decision.topicId)?.title || '未分类' }}
-              </p>
-            </div>
-            <button
-              @click="removeDecision(decision.id)"
-              class="text-red-500 hover:text-red-600"
-            >
-              ×
-            </button>
+            <template v-if="editingDecisionId === decision.id">
+              <input
+                v-model="editingDecisionContent"
+                type="text"
+                class="w-full px-2 py-1 text-sm border border-green-300 rounded mb-2 focus:outline-none"
+              />
+              <div class="flex justify-end gap-2">
+                <button
+                  @click="saveDecisionEdit"
+                  class="p-1 text-green-600 hover:text-green-700"
+                  title="保存"
+                >
+                  <Save class="w-4 h-4" />
+                </button>
+                <button
+                  @click="cancelDecisionEdit"
+                  class="p-1 text-gray-500 hover:text-gray-600"
+                  title="取消"
+                >
+                  ×
+                </button>
+              </div>
+            </template>
+            <template v-else>
+              <div class="flex items-center justify-between">
+                <div>
+                  <p class="text-gray-800">{{ decision.content }}</p>
+                  <p class="text-xs text-gray-500">
+                    {{ topics.find(t => t.id === decision.topicId)?.title || '未分类' }}
+                  </p>
+                </div>
+                <div class="flex items-center gap-2">
+                  <button
+                    @click="startEditDecision(decision)"
+                    class="p-1 text-blue-500 hover:text-blue-600"
+                    title="编辑"
+                  >
+                    <Edit3 class="w-4 h-4" />
+                  </button>
+                  <button
+                    @click="removeDecision(decision.id)"
+                    class="text-red-500 hover:text-red-600"
+                  >
+                    ×
+                  </button>
+                </div>
+              </div>
+            </template>
           </div>
 
           <div v-if="decisions.length === 0" class="text-center py-8 text-gray-400">
