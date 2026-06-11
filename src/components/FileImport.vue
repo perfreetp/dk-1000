@@ -4,7 +4,7 @@ import { Upload, FileText, Mic, File } from 'lucide-vue-next'
 import type { Speech, Attendee } from '@/types'
 
 const emit = defineEmits<{
-  (e: 'import', data: { speeches: Speech[], attendees: Attendee[], title: string, date: string, time: string }): void
+  (e: 'import', data: { speeches: Speech[], attendees: Attendee[], title: string, date: string, time: string, topics: string[], decisions: string[] }): void
 }>()
 
 const importMethod = ref<'text' | 'file'>('text')
@@ -22,6 +22,7 @@ const handleFileUpload = (event: Event) => {
     const reader = new FileReader()
     reader.onload = (e) => {
       rawText.value = e.target?.result as string
+      extractMeetingInfo(rawText.value)
     }
     reader.readAsText(file)
   }
@@ -62,8 +63,75 @@ const extractAttendees = (speeches: Speech[]): Attendee[] => {
   return Array.from(speakerSet).map((name, index) => ({
     id: `${index + 1}`,
     name,
-    role: ''
+    role: name.includes('主持') ? '主持人' : ''
   }))
+}
+
+const extractMeetingInfo = (text: string) => {
+  const dateMatch = text.match(/(\d{4})[\uFF0D\-](\d{1,2})[\uFF0D\-](\d{1,2})/)
+  if (dateMatch) {
+    date.value = `${dateMatch[1]}-${String(dateMatch[2]).padStart(2, '0')}-${String(dateMatch[3]).padStart(2, '0')}`
+  }
+  
+  const timeMatch = text.match(/(\d{1,2}):(\d{2})(?::(\d{2}))?/)
+  if (timeMatch) {
+    time.value = `${String(timeMatch[1]).padStart(2, '0')}:${timeMatch[2]}`
+  }
+  
+  const titleMatch = text.match(/(会议主题|会议名称|主题)[\uff1a:]?\s*([^\n]+)/)
+  if (titleMatch) {
+    title.value = titleMatch[2].trim()
+  } else {
+    const meetingMatch = text.match(/(.+会议)/)
+    if (meetingMatch) {
+      title.value = meetingMatch[1].trim()
+    }
+  }
+}
+
+const extractTopics = (text: string): string[] => {
+  const topics: string[] = []
+  
+  const topicPatterns = [
+    /讨论议题[\uff1a:]?\s*([^\n]+)/,
+    /会议议程[\uff1a:]?\s*([^\n]+)/,
+    /议题[\uff1a:]?\s*([^\n]+)/,
+    /议程[\uff1a:]?\s*([^\n]+)/
+  ]
+  
+  for (const pattern of topicPatterns) {
+    const match = text.match(pattern)
+    if (match) {
+      const topicStr = match[1].trim()
+      const items = topicStr.split(/[、,，；;]/).map(t => t.trim()).filter(t => t)
+      topics.push(...items)
+    }
+  }
+  
+  return [...new Set(topics)]
+}
+
+const extractDecisions = (text: string): string[] => {
+  const decisions: string[] = []
+  
+  const decisionPatterns = [
+    /决定[\uff1a:]?\s*([^\n]+)/,
+    /决议[\uff1a:]?\s*([^\n]+)/,
+    /达成一致[\uff1a:]?\s*([^\n]+)/,
+    /同意[\uff1a:]?\s*([^\n]+)/,
+    /采用[\uff1a:]?\s*([^\n]+)/
+  ]
+  
+  for (const pattern of decisionPatterns) {
+    const match = text.match(pattern)
+    if (match) {
+      const decisionStr = match[1].trim()
+      const items = decisionStr.split(/[。，,；;]/).map(d => d.trim()).filter(d => d && d.length > 3)
+      decisions.push(...items)
+    }
+  }
+  
+  return [...new Set(decisions)]
 }
 
 const handleImport = () => {
@@ -74,26 +142,40 @@ const handleImport = () => {
   
   const speeches = parseSpeeches(rawText.value)
   const attendees = extractAttendees(speeches)
+  const topics = extractTopics(rawText.value)
+  const decisions = extractDecisions(rawText.value)
   
   emit('import', {
     speeches,
     attendees,
     title: title.value || '未命名会议',
     date: date.value,
-    time: time.value
+    time: time.value,
+    topics,
+    decisions
   })
 }
 
 const loadExample = () => {
-  rawText.value = `张三: 大家好，今天我们来讨论项目的进展情况。
-李四: 目前前端模块已完成60%，后端API完成了80%。
-李四: 下一周计划完成剩余的API开发。
-王五: 用户反馈的几个重要需求已经整理完毕。
-赵六: UI设计稿已经更新，调整了首页布局。
-张三: 好的，现在讨论新功能的技术方案。
-李四: 我们考虑了两种方案：单体架构和微服务架构。
-张三: 综合考虑，我们决定采用微服务架构方案。`
-  title.value = '项目周例会'
+  rawText.value = `会议主题: 项目周例会
+会议时间: 2024年1月15日 10:00
+讨论议题: 项目进度汇报、技术方案讨论、问题与风险
+
+张三: 大家好，今天我们来讨论项目的进展情况。首先请李四汇报技术开发进度。
+李四: 目前前端模块已完成60%，后端API完成了80%。数据库设计已经定稿。
+李四: 下一周计划完成剩余的API开发，并开始联调测试。
+王五: 用户反馈的几个重要需求已经整理完毕，需要技术团队评估实现难度。
+赵六: UI设计稿已经更新，主要调整了首页布局和交互细节。
+张三: 好的，大家汇报得很清楚。现在我们讨论一下新功能的技术方案。
+李四: 关于新功能，我们考虑了两种方案：单体架构和微服务架构。
+李四: 微服务架构更适合未来扩展，但初期开发成本较高。单体架构开发速度快，但后期维护难度大。
+王五: 从产品角度考虑，我们希望能够快速上线，同时也要考虑未来的扩展性。
+张三: 综合考虑，我们决定采用微服务架构方案，虽然初期投入大一些，但对长期发展更有利。
+张三: 接下来讨论一下当前项目存在的问题和风险。
+钱七: 目前测试用例覆盖率只有50%，需要增加到80%以上才能保证质量。
+李四: 技术方面，第三方API的稳定性还需要进一步验证。
+张三: 好的，今天的会议就到这里。下周继续推进各项工作。`
+  extractMeetingInfo(rawText.value)
 }
 </script>
 
@@ -101,7 +183,7 @@ const loadExample = () => {
   <div class="max-w-3xl mx-auto">
     <div class="mb-6">
       <h2 class="text-xl font-bold text-gray-800 mb-2">文件导入</h2>
-      <p class="text-gray-500">导入录音转写文本或会议记录文件</p>
+      <p class="text-gray-500">导入录音转写文本或会议记录文件，系统会自动识别会议信息</p>
     </div>
 
     <div class="grid gap-6">
@@ -143,7 +225,7 @@ const loadExample = () => {
             <input
               v-model="title"
               type="text"
-              placeholder="请输入会议主题"
+              placeholder="请输入会议主题（系统会自动识别）"
               class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent outline-none"
             />
           </div>
@@ -191,7 +273,13 @@ const loadExample = () => {
               v-else
               v-model="rawText"
               rows="10"
-              placeholder="请输入会议记录内容，格式为：发言者: 发言内容"
+              placeholder="请输入会议记录内容，格式为：发言者: 发言内容
+
+系统会自动识别：
+- 会议主题（会议主题/会议名称/主题）
+- 会议时间（YYYY-MM-DD HH:MM）
+- 讨论议题（讨论议题/会议议程/议题）
+- 决议事项（决定/决议/同意/采用）"
               class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent outline-none resize-none"
             ></textarea>
           </div>

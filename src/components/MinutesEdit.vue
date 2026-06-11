@@ -28,8 +28,39 @@ const formatDate = (dateStr: string) => {
   return `${date.getFullYear()}年${date.getMonth() + 1}月${date.getDate()}日`
 }
 
+const getMergedSpeeches = () => {
+  const result: { speaker: string; content: string; highlighted: boolean }[] = []
+  const processedGroups = new Set<string>()
+  
+  props.speeches.forEach(speech => {
+    if (speech.merged && speech.mergeGroup && !processedGroups.has(speech.mergeGroup)) {
+      const groupSpeeches = props.speeches.filter(s => s.mergeGroup === speech.mergeGroup)
+      const mergedContent = groupSpeeches.map(s => s.content).join(' ')
+      const firstSpeaker = groupSpeeches[0]?.speaker || '未知'
+      const anyHighlighted = groupSpeeches.some(s => s.highlighted)
+      
+      result.push({
+        speaker: firstSpeaker,
+        content: mergedContent,
+        highlighted: anyHighlighted
+      })
+      
+      processedGroups.add(speech.mergeGroup)
+    } else if (!speech.merged) {
+      result.push({
+        speaker: speech.speaker,
+        content: speech.content,
+        highlighted: speech.highlighted
+      })
+    }
+  })
+  
+  return result
+}
+
 const autoGenerateMinutes = () => {
-  const highlightedSpeeches = props.speeches.filter(s => s.highlighted)
+  const mergedSpeeches = getMergedSpeeches()
+  const highlightedSpeeches = mergedSpeeches.filter(s => s.highlighted)
   
   let content = `# ${props.title}会议纪要
 
@@ -76,7 +107,8 @@ ${props.attendees.map(a => `- ${a.name} (${a.role || '参会者'})`).join('\n')}
 }
 
 const highlightedContent = computed(() => {
-  return props.speeches
+  const mergedSpeeches = getMergedSpeeches()
+  return mergedSpeeches
     .filter(s => s.highlighted)
     .map(s => `${s.speaker}: ${s.content}`)
     .join('\n')

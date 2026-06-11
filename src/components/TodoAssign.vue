@@ -1,53 +1,132 @@
-<script setup lang="ts">import { ref, computed } from 'vue';
-import { Plus, Trash2, AlertCircle, CheckCircle2 } from 'lucide-vue-next';
-import type { TodoItem, Attendee } from '@/types';
-defineProps<{
- attendees: Attendee[];
-}>();
+<script setup lang="ts">
+import { ref, computed, onMounted } from 'vue'
+import { Plus, Trash2, AlertCircle, CheckCircle2, Sparkles } from 'lucide-vue-next'
+import type { TodoItem, Attendee } from '@/types'
+
+const props = defineProps<{
+  attendees: Attendee[]
+  minutes: string
+}>()
+
 const emit = defineEmits<{
- (e: 'next', todos: TodoItem[]): void;
-}>();
-const todos = ref<TodoItem[]>([
- { id: 'todo1', content: '', assignee: '', deadline: '', priority: 'medium', completed: false }
-]);
+  (e: 'next', todos: TodoItem[]): void
+}>()
+
+const todos = ref<TodoItem[]>([])
+
+const extractTodosFromMinutes = () => {
+  const extracted: TodoItem[] = []
+  const lines = props.minutes.split('\n')
+  
+  for (const line of lines) {
+    const actionMatch = line.match(/(需要|要|必须|应该|计划|决定)\s+(.+?)([。，,；;]|$)/)
+    if (actionMatch) {
+      const content = actionMatch[2].trim()
+      if (content && content.length > 3) {
+        let assignee = ''
+        let deadline = ''
+        let priority: 'high' | 'medium' | 'low' = 'medium'
+        
+        const assigneeMatch = line.match(/([\u4e00-\u9fa5]{2,4})[\uFF0C\u3001,，]*(负责|负责|执行|完成|跟进)/)
+        if (assigneeMatch) {
+          assignee = assigneeMatch[1]
+        } else {
+          for (const attendee of props.attendees) {
+            if (line.includes(attendee.name)) {
+              assignee = attendee.name
+              break
+            }
+          }
+        }
+        
+        const deadlineMatch = line.match(/(\d{4}[\uFF0D\-]\d{1,2}[\uFF0D\-]\d{1,2})/)
+        if (deadlineMatch) {
+          deadline = deadlineMatch[1].replace(/[\uFF0D]/g, '-')
+        }
+        
+        if (line.includes('紧急') || line.includes('立即') || line.includes('尽快')) {
+          priority = 'high'
+        } else if (line.includes('稍后') || line.includes('后续')) {
+          priority = 'low'
+        }
+        
+        extracted.push({
+          id: `todo${Date.now()}-${extracted.length}`,
+          content,
+          assignee,
+          deadline,
+          priority,
+          completed: false
+        })
+      }
+    }
+  }
+  
+  if (extracted.length === 0) {
+    extracted.push({
+      id: `todo${Date.now()}`,
+      content: '',
+      assignee: '',
+      deadline: '',
+      priority: 'medium',
+      completed: false
+    })
+  }
+  
+  return extracted
+}
+
 const addTodo = () => {
- todos.value.push({
- id: `todo${Date.now()}`,
- content: '',
- assignee: '',
- deadline: '',
- priority: 'medium',
- completed: false
- });
-};
+  todos.value.push({
+    id: `todo${Date.now()}`,
+    content: '',
+    assignee: '',
+    deadline: '',
+    priority: 'medium',
+    completed: false
+  })
+}
+
 const removeTodo = (id: string) => {
- todos.value = todos.value.filter(t => t.id !== id);
-};
+  todos.value = todos.value.filter(t => t.id !== id)
+}
+
 const updateTodo = (id: string, field: keyof TodoItem, value: string | boolean) => {
- const todo = todos.value.find(t => t.id === id);
- if (todo) {
- (todo[field] as string | boolean) = value;
- }
-};
-const unassignedTodos = computed(() => todos.value.filter(t => !t.assignee || !t.assignee.trim()));
+  const todo = todos.value.find(t => t.id === id)
+  if (todo) {
+    (todo[field] as string | boolean) = value
+  }
+}
+
+const unassignedTodos = computed(() => todos.value.filter(t => !t.assignee || !t.assignee.trim()))
+
 const priorityLabels = {
- high: '高',
- medium: '中',
- low: '低'
-};
+  high: '高',
+  medium: '中',
+  low: '低'
+}
+
 const priorityColors = {
- high: 'bg-red-100 text-red-700',
- medium: 'bg-yellow-100 text-yellow-700',
- low: 'bg-green-100 text-green-700'
-};
+  high: 'bg-red-100 text-red-700',
+  medium: 'bg-yellow-100 text-yellow-700',
+  low: 'bg-green-100 text-green-700'
+}
+
 const handleNext = () => {
- if (unassignedTodos.value.length > 0) {
- const confirm = window.confirm(`有 ${unassignedTodos.value.length} 个待办事项未指定负责人，确定要继续吗？`);
- if (!confirm)
- return;
- }
- emit('next', todos.value);
-};
+  if (unassignedTodos.value.length > 0) {
+    const confirm = window.confirm(`有 ${unassignedTodos.value.length} 个待办事项未指定负责人，确定要继续吗？`)
+    if (!confirm) return
+  }
+  emit('next', todos.value)
+}
+
+const regenerateTodos = () => {
+  todos.value = extractTodosFromMinutes()
+}
+
+onMounted(() => {
+  todos.value = extractTodosFromMinutes()
+})
 </script>
 
 <template>
@@ -68,13 +147,22 @@ const handleNext = () => {
     <div class="bg-white rounded-lg shadow-sm p-6">
       <div class="flex items-center justify-between mb-4">
         <h3 class="font-medium text-gray-700">待办事项列表</h3>
-        <button
-          @click="addTodo"
-          class="flex items-center gap-1 px-3 py-1.5 text-sm text-blue-600 bg-blue-50 rounded-lg hover:bg-blue-100 transition-colors"
-        >
-          <Plus class="w-4 h-4" />
-          <span>添加事项</span>
-        </button>
+        <div class="flex items-center gap-2">
+          <button
+            @click="regenerateTodos"
+            class="flex items-center gap-1 px-3 py-1.5 text-sm text-blue-600 bg-blue-50 rounded-lg hover:bg-blue-100 transition-colors"
+          >
+            <Sparkles class="w-4 h-4" />
+            <span>重新提取</span>
+          </button>
+          <button
+            @click="addTodo"
+            class="flex items-center gap-1 px-3 py-1.5 text-sm text-blue-600 bg-blue-50 rounded-lg hover:bg-blue-100 transition-colors"
+          >
+            <Plus class="w-4 h-4" />
+            <span>添加事项</span>
+          </button>
+        </div>
       </div>
 
       <div class="space-y-4">

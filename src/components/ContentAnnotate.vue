@@ -1,93 +1,154 @@
-<script setup lang="ts">import { ref, computed } from 'vue';
-import { Highlighter, Merge, Users, Calendar, Hash, CheckCircle } from 'lucide-vue-next';
-import type { Speech, Attendee, Topic, Decision } from '@/types';
+<script setup lang="ts">
+import { ref, computed } from 'vue'
+import { Highlighter, Merge, Users, Calendar, Hash, CheckCircle, Undo2 } from 'lucide-vue-next'
+import type { Speech, Attendee, Topic, Decision } from '@/types'
+
 const props = defineProps<{
- speeches: Speech[];
- attendees: Attendee[];
- title: string;
- date: string;
- time: string;
-}>();
+  speeches: Speech[]
+  attendees: Attendee[]
+  title: string
+  date: string
+  time: string
+}>()
+
 const emit = defineEmits<{
- (e: 'next', data: {
- speeches: Speech[];
- attendees: Attendee[];
- topics: Topic[];
- decisions: Decision[];
- title: string;
- date: string;
- time: string;
- }): void;
-}>();
-const topics = ref<Topic[]>([]);
-const decisions = ref<Decision[]>([]);
-const newTopicTitle = ref('');
-const newTopicDesc = ref('');
-const newDecision = ref('');
-const selectedTopicId = ref('');
-const mergedGroups = ref<Map<string, string[]>>(new Map());
-const highlightedSpeeches = computed(() => props.speeches.filter(s => s.highlighted));
+  (e: 'next', data: {
+    speeches: Speech[]
+    attendees: Attendee[]
+    topics: Topic[]
+    decisions: Decision[]
+    title: string
+    date: string
+    time: string
+  }): void
+}>()
+
+const topics = ref<Topic[]>([])
+const decisions = ref<Decision[]>([])
+const newTopicTitle = ref('')
+const newTopicDesc = ref('')
+const newDecision = ref('')
+const selectedTopicId = ref('')
+const mergedGroups = ref<Map<string, Speech[]>>(new Map())
+
+const highlightedSpeeches = computed(() => props.speeches.filter(s => s.highlighted && !s.merged))
+
+const mergedSpeeches = computed(() => {
+  const result: (Speech | { id: string; speaker: string; content: string; merged: true; mergeGroup: string; highlighted: boolean })[] = []
+  const processedGroups = new Set<string>()
+  
+  props.speeches.forEach(speech => {
+    if (speech.merged && speech.mergeGroup && !processedGroups.has(speech.mergeGroup)) {
+      const groupSpeeches = props.speeches.filter(s => s.mergeGroup === speech.mergeGroup)
+      const mergedContent = groupSpeeches.map(s => s.content).join(' ')
+      const firstSpeaker = groupSpeeches[0]?.speaker || '未知'
+      const isHighlighted = groupSpeeches.some(s => s.highlighted)
+      
+      result.push({
+        id: speech.mergeGroup,
+        speaker: firstSpeaker,
+        content: mergedContent,
+        merged: true,
+        mergeGroup: speech.mergeGroup,
+        highlighted: isHighlighted
+      })
+      
+      processedGroups.add(speech.mergeGroup)
+    } else if (!speech.merged) {
+      result.push(speech)
+    }
+  })
+  
+  return result
+})
+
 const handleHighlight = (speechId: string) => {
- const speech = props.speeches.find(s => s.id === speechId);
- if (speech) {
- speech.highlighted = !speech.highlighted;
- }
-};
+  const speech = props.speeches.find(s => s.id === speechId)
+  if (speech) {
+    speech.highlighted = !speech.highlighted
+  }
+  
+  const mergedSpeech = mergedSpeeches.value.find(s => 'mergeGroup' in s && s.mergeGroup === speechId)
+  if (mergedSpeech && 'mergeGroup' in mergedSpeech) {
+    props.speeches
+      .filter(s => s.mergeGroup === mergedSpeech.mergeGroup)
+      .forEach(s => {
+        s.highlighted = !s.highlighted
+      })
+  }
+}
+
 const mergeSpeeches = () => {
- const selected = props.speeches.filter(s => s.highlighted && !s.merged);
- if (selected.length < 2) {
- alert('请至少选择两条发言进行合并');
- return;
- }
- const groupId = `group-${Date.now()}`;
- selected.forEach(s => {
- s.merged = true;
- s.mergeGroup = groupId;
- });
- mergedGroups.value.set(groupId, selected.map(s => s.id));
-};
+  const selected = props.speeches.filter(s => s.highlighted && !s.merged)
+  if (selected.length < 2) {
+    alert('请至少选择两条发言进行合并')
+    return
+  }
+  
+  const groupId = `group-${Date.now()}`
+  selected.forEach(s => {
+    s.merged = true
+    s.mergeGroup = groupId
+    s.highlighted = false
+  })
+  
+  mergedGroups.value.set(groupId, selected)
+}
+
+const unmergeSpeeches = (mergeGroup: string) => {
+  props.speeches
+    .filter(s => s.mergeGroup === mergeGroup)
+    .forEach(s => {
+      s.merged = false
+      s.mergeGroup = undefined
+    })
+  mergedGroups.value.delete(mergeGroup)
+}
+
 const addTopic = () => {
- if (!newTopicTitle.value.trim())
- return;
- topics.value.push({
- id: `t${Date.now()}`,
- title: newTopicTitle.value,
- description: newTopicDesc.value
- });
- newTopicTitle.value = '';
- newTopicDesc.value = '';
-};
+  if (!newTopicTitle.value.trim()) return
+  topics.value.push({
+    id: `t${Date.now()}`,
+    title: newTopicTitle.value,
+    description: newTopicDesc.value
+  })
+  newTopicTitle.value = ''
+  newTopicDesc.value = ''
+}
+
 const addDecision = () => {
- if (!newDecision.value.trim() || !selectedTopicId.value)
- return;
- decisions.value.push({
- id: `d${Date.now()}`,
- content: newDecision.value,
- topicId: selectedTopicId.value
- });
- newDecision.value = '';
-};
+  if (!newDecision.value.trim() || !selectedTopicId.value) return
+  decisions.value.push({
+    id: `d${Date.now()}`,
+    content: newDecision.value,
+    topicId: selectedTopicId.value
+  })
+  newDecision.value = ''
+}
+
 const removeTopic = (topicId: string) => {
- topics.value = topics.value.filter(t => t.id !== topicId);
- decisions.value = decisions.value.filter(d => d.topicId !== topicId);
- if (selectedTopicId.value === topicId) {
- selectedTopicId.value = '';
- }
-};
+  topics.value = topics.value.filter(t => t.id !== topicId)
+  decisions.value = decisions.value.filter(d => d.topicId !== topicId)
+  if (selectedTopicId.value === topicId) {
+    selectedTopicId.value = ''
+  }
+}
+
 const removeDecision = (decisionId: string) => {
- decisions.value = decisions.value.filter(d => d.id !== decisionId);
-};
+  decisions.value = decisions.value.filter(d => d.id !== decisionId)
+}
+
 const handleNext = () => {
- emit('next', {
- speeches: props.speeches,
- attendees: props.attendees,
- topics: topics.value,
- decisions: decisions.value,
- title: props.title,
- date: props.date,
- time: props.time
- });
-};
+  emit('next', {
+    speeches: props.speeches,
+    attendees: props.attendees,
+    topics: topics.value,
+    decisions: decisions.value,
+    title: props.title,
+    date: props.date,
+    time: props.time
+  })
+}
 </script>
 
 <template>
@@ -113,20 +174,36 @@ const handleNext = () => {
 
         <div class="space-y-3 max-h-96 overflow-y-auto">
           <div
-            v-for="speech in speeches"
+            v-for="speech in mergedSpeeches"
             :key="speech.id"
             :class="[
-              'p-4 rounded-lg border-2 transition-colors cursor-pointer',
+              'p-4 rounded-lg border-2 transition-colors cursor-pointer relative',
               speech.highlighted
                 ? 'border-yellow-400 bg-yellow-50'
                 : 'border-gray-100 hover:border-gray-200 bg-gray-50'
             ]"
             @click="handleHighlight(speech.id)"
           >
+            <div v-if="speech.merged" class="absolute top-2 right-2 flex items-center gap-1">
+              <span class="text-xs text-gray-400">已合并</span>
+              <button
+                @click.stop="unmergeSpeeches(speech.mergeGroup!)"
+                class="p-1 text-gray-400 hover:text-blue-500 transition-colors"
+                title="取消合并"
+              >
+                <Undo2 class="w-3 h-3" />
+              </button>
+            </div>
+            
             <div class="flex items-start justify-between">
               <div class="flex items-center gap-2">
                 <span class="font-medium text-gray-800">{{ speech.speaker }}</span>
-                <span v-if="speech.timestamp" class="text-xs text-gray-400">{{ speech.timestamp }}</span>
+                <span v-if="!speech.merged && (speech as Speech).timestamp" class="text-xs text-gray-400">
+                  {{ (speech as Speech).timestamp }}
+                </span>
+                <span v-if="speech.merged" class="text-xs text-blue-500">
+                  (合并发言)
+                </span>
               </div>
               <Highlighter
                 :class="[

@@ -31,14 +31,28 @@ const steps = [
 
 const currentStepIndex = computed(() => steps.findIndex(s => s.id === currentStep.value))
 
-const handleImport = (data: { speeches: Speech[], attendees: Attendee[], title: string, date: string, time: string }) => {
+const handleImport = (data: { speeches: Speech[], attendees: Attendee[], title: string, date: string, time: string, topics?: string[], decisions?: string[] }) => {
+  const parsedTopics: Topic[] = (data.topics || []).map((title, index) => ({
+    id: `t${Date.now()}-${index}`,
+    title,
+    description: ''
+  }))
+  
+  const parsedDecisions: Decision[] = (data.decisions || []).map((content, index) => ({
+    id: `d${Date.now()}-${index}`,
+    content,
+    topicId: parsedTopics[0]?.id || ''
+  }))
+  
   meetingData.value = {
     ...meetingData.value,
     speeches: data.speeches,
     attendees: data.attendees,
     title: data.title,
     date: data.date,
-    time: data.time
+    time: data.time,
+    topics: parsedTopics,
+    decisions: parsedDecisions
   }
   currentStep.value = 'annotate'
 }
@@ -174,6 +188,7 @@ const goToStep = (step: StepType) => {
       <TodoAssign
         v-if="currentStep === 'todo'"
         :attendees="meetingData.attendees"
+        :minutes="meetingData.minutes"
         @next="handleTodo"
       />
 

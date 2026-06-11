@@ -12,6 +12,7 @@
     "docxtemplater": "^3.47.0",
     "file-saver": "^2.0.5",
     "jspdf": "^2.5.1",
+    "jspdf-autotable": "^5.0.8",
     "lucide-vue-next": "^0.294.0",
     "pizzip": "^3.1.4",
     "tailwindcss": "^3.4.14",
