@@ -252,41 +252,33 @@ const contentToHtml = (content: string): string => {
 }
 
 const saveMeeting = () => {
-  const existingMeeting = meetings.value.find(
+  const sameMeetings = meetings.value.filter(
     m => m.title === props.title && 
          m.date === props.date && 
          m.time === props.time
   )
   
-  if (existingMeeting) {
-    existingMeeting.version += 1
-    existingMeeting.minutes = generateMinutesWithTodos()
-    existingMeeting.todos = props.todos
-    existingMeeting.updatedAt = new Date().toISOString()
-    existingMeeting.topics = props.topics
-    existingMeeting.decisions = props.decisions
-    existingMeeting.attendees = props.attendees
-  } else {
-    const meeting: Meeting = {
-      id: `m${Date.now()}`,
-      title: props.title,
-      date: props.date,
-      time: props.time,
-      attendees: props.attendees,
-      topics: props.topics,
-      decisions: props.decisions,
-      speeches: [],
-      todos: props.todos,
-      minutes: generateMinutesWithTodos(),
-      version: 1,
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString()
-    }
-    meetings.value.unshift(meeting)
+  const newVersion = sameMeetings.length > 0 ? Math.max(...sameMeetings.map(m => m.version)) + 1 : 1
+  
+  const meeting: Meeting = {
+    id: `m${Date.now()}`,
+    title: props.title,
+    date: props.date,
+    time: props.time,
+    attendees: JSON.parse(JSON.stringify(props.attendees)),
+    topics: JSON.parse(JSON.stringify(props.topics)),
+    decisions: JSON.parse(JSON.stringify(props.decisions)),
+    speeches: [],
+    todos: JSON.parse(JSON.stringify(props.todos)),
+    minutes: generateMinutesWithTodos(),
+    version: newVersion,
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString()
   }
+  meetings.value.unshift(meeting)
   
   localStorage.setItem('meetings', JSON.stringify(meetings.value))
-  alert('会议已保存！')
+  alert(`会议 v${newVersion} 已保存！`)
 }
 
 const loadMeetings = () => {

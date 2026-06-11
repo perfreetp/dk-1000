@@ -60,7 +60,6 @@ const getMergedSpeeches = () => {
 
 const autoGenerateMinutes = () => {
   const mergedSpeeches = getMergedSpeeches()
-  const highlightedSpeeches = mergedSpeeches.filter(s => s.highlighted)
   
   let content = `# ${props.title}会议纪要
 
@@ -90,10 +89,19 @@ ${props.attendees.map(a => `- ${a.name} (${a.role || '参会者'})`).join('\n')}
     })
   }
 
+  if (mergedSpeeches.length > 0) {
+    content += `## 会议内容\n`
+    mergedSpeeches.forEach((speech, index) => {
+      content += `${index + 1}. **${speech.speaker}**: ${speech.content}\n`
+    })
+    content += '\n'
+  }
+
   if (props.decisions.length > 0) {
     content += `## 决议事项\n${props.decisions.map((d, i) => `${i + 1}. ${d.content}`).join('\n')}\n\n`
   }
 
+  const highlightedSpeeches = mergedSpeeches.filter(s => s.highlighted)
   if (highlightedSpeeches.length > 0) {
     content += `## 重点内容\n${highlightedSpeeches.map(s => `- ${s.speaker}: ${s.content}`).join('\n')}\n\n`
   }

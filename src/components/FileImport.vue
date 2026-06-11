@@ -68,7 +68,8 @@ const extractAttendees = (speeches: Speech[]): Attendee[] => {
 }
 
 const extractMeetingInfo = (text: string) => {
-  const dateMatch = text.match(/(\d{4})[\uFF0D\-](\d{1,2})[\uFF0D\-](\d{1,2})/)
+  const dateMatch = text.match(/(\d{4})[\uFF0D\-](\d{1,2})[\uFF0D\-](\d{1,2})/) || 
+                    text.match(/(\d{4})年(\d{1,2})月(\d{1,2})日/)
   if (dateMatch) {
     date.value = `${dateMatch[1]}-${String(dateMatch[2]).padStart(2, '0')}-${String(dateMatch[3]).padStart(2, '0')}`
   }

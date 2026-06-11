@@ -19,34 +19,42 @@ const extractTodosFromMinutes = () => {
   const lines = props.minutes.split('\n')
   
   for (const line of lines) {
-    const actionMatch = line.match(/(需要|要|必须|应该|计划|决定)\s+(.+?)([。，,；;]|$)/)
+    let actionMatch = line.match(/([\u4e00-\u9fa5]{2,4})\s*(负责|执行|完成|跟进|牵头|负责落实)\s*([^。，,；;]+)/)
+    
+    if (!actionMatch) {
+      actionMatch = line.match(/(需要|要|必须|应该|计划|决定|安排)\s+(.+?)([。，,；;]|$)/)
+    }
+    
     if (actionMatch) {
-      const content = actionMatch[2].trim()
-      if (content && content.length > 3) {
-        let assignee = ''
-        let deadline = ''
-        let priority: 'high' | 'medium' | 'low' = 'medium'
+      let assignee = ''
+      let content = ''
+      let deadline = ''
+      let priority: 'high' | 'medium' | 'low' = 'medium'
+      
+      if (actionMatch[1].length <= 4 && ['负责', '执行', '完成', '跟进', '牵头', '负责落实'].includes(actionMatch[2])) {
+        assignee = actionMatch[1]
+        content = actionMatch[3].trim()
+      } else {
+        content = actionMatch[2].trim()
         
-        const assigneeMatch = line.match(/([\u4e00-\u9fa5]{2,4})[\uFF0C\u3001,，]*(负责|负责|执行|完成|跟进)/)
-        if (assigneeMatch) {
-          assignee = assigneeMatch[1]
-        } else {
-          for (const attendee of props.attendees) {
-            if (line.includes(attendee.name)) {
-              assignee = attendee.name
-              break
-            }
+        for (const attendee of props.attendees) {
+          if (line.includes(attendee.name)) {
+            assignee = attendee.name
+            break
           }
         }
-        
-        const deadlineMatch = line.match(/(\d{4}[\uFF0D\-]\d{1,2}[\uFF0D\-]\d{1,2})/)
+      }
+      
+      if (content && content.length > 3) {
+        const deadlineMatch = line.match(/(\d{4})[\uFF0D\-](\d{1,2})[\uFF0D\-](\d{1,2})/) ||
+                              line.match(/(\d{4})年(\d{1,2})月(\d{1,2})日/)
         if (deadlineMatch) {
-          deadline = deadlineMatch[1].replace(/[\uFF0D]/g, '-')
+          deadline = `${deadlineMatch[1]}-${String(deadlineMatch[2]).padStart(2, '0')}-${String(deadlineMatch[3]).padStart(2, '0')}`
         }
         
-        if (line.includes('紧急') || line.includes('立即') || line.includes('尽快')) {
+        if (line.includes('优先级高') || line.includes('紧急') || line.includes('立即') || line.includes('尽快') || line.includes('高优先')) {
           priority = 'high'
-        } else if (line.includes('稍后') || line.includes('后续')) {
+        } else if (line.includes('优先级低') || line.includes('稍后') || line.includes('后续') || line.includes('低优先')) {
           priority = 'low'
         }
         
@@ -62,18 +70,7 @@ const extractTodosFromMinutes = () => {
     }
   }
   
-  if (extracted.length === 0) {
-    extracted.push({
-      id: `todo${Date.now()}`,
-      content: '',
-      assignee: '',
-      deadline: '',
-      priority: 'medium',
-      completed: false
-    })
-  }
-  
-  return extracted
+  return extracted.length > 0 ? extracted : []
 }
 
 const addTodo = () => {
@@ -121,11 +118,35 @@ const handleNext = () => {
 }
 
 const regenerateTodos = () => {
-  todos.value = extractTodosFromMinutes()
+  const extracted = extractTodosFromMinutes()
+  if (extracted.length > 0) {
+    todos.value = extracted
+  } else {
+    todos.value = [{
+      id: `todo${Date.now()}`,
+      content: '',
+      assignee: '',
+      deadline: '',
+      priority: 'medium',
+      completed: false
+    }]
+  }
 }
 
 onMounted(() => {
-  todos.value = extractTodosFromMinutes()
+  const extracted = extractTodosFromMinutes()
+  if (extracted.length > 0) {
+    todos.value = extracted
+  } else {
+    todos.value = [{
+      id: `todo${Date.now()}`,
+      content: '',
+      assignee: '',
+      deadline: '',
+      priority: 'medium',
+      completed: false
+    }]
+  }
 })
 </script>
 
