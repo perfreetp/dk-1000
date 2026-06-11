@@ -35,6 +35,15 @@ export interface TodoItem {
   completed: boolean
 }
 
+export type MeetingStatus = 'draft' | 'pending' | 'confirmed' | 'archived'
+
+export interface VersionRecord {
+  version: number
+  changedAt: string
+  changedBy: string
+  changes: string
+}
+
 export interface Meeting {
   id: string
   title: string
@@ -47,8 +56,10 @@ export interface Meeting {
   todos: TodoItem[]
   minutes: string
   version: number
+  status: MeetingStatus
   createdAt: string
   updatedAt: string
+  versionHistory: VersionRecord[]
 }
 
 export type StepType = 'import' | 'annotate' | 'edit' | 'todo' | 'export'

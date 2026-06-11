@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue'
 import { Download, Save, Search, FileText, Calendar, User, X, FileDown } from 'lucide-vue-next'
-import type { Meeting, TodoItem, Attendee, Topic, Decision } from '@/types'
+import type { Meeting, TodoItem, Attendee, Topic, Decision, MeetingStatus } from '@/types'
 import jsPDF from 'jspdf'
 import 'jspdf-autotable'
 
@@ -18,22 +18,98 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   (e: 'finish'): void
+  (e: 'duplicate', meeting: Meeting): void
 }>()
 
 const searchQuery = ref('')
 const meetings = ref<Meeting[]>([])
 const selectedMeeting = ref<Meeting | null>(null)
 const showPreviewModal = ref(false)
+const statusFilter = ref<MeetingStatus | 'all'>('all')
+const assigneeFilter = ref('')
+const activeTab = ref<'minutes' | 'todos' | 'history'>('minutes')
+
+const statusLabels: Record<MeetingStatus, string> = {
+  draft: '草稿',
+  pending: '待确认',
+  confirmed: '已定稿',
+  archived: '已归档'
+}
+
+const statusColors: Record<MeetingStatus, string> = {
+  draft: 'bg-gray-100 text-gray-700',
+  pending: 'bg-yellow-100 text-yellow-700',
+  confirmed: 'bg-green-100 text-green-700',
+  archived: 'bg-blue-100 text-blue-700'
+}
 
 const filteredMeetings = computed(() => {
-  if (!searchQuery.value) return meetings.value
-  const query = searchQuery.value.toLowerCase()
-  return meetings.value.filter(m => 
-    m.title.toLowerCase().includes(query) ||
-    m.minutes.toLowerCase().includes(query) ||
-    m.attendees.some(a => a.name.toLowerCase().includes(query))
-  )
+  return meetings.value.filter(m => {
+    const matchesSearch = !searchQuery.value || 
+      m.title.toLowerCase().includes(searchQuery.value.toLowerCase()) ||
+      m.minutes.toLowerCase().includes(searchQuery.value.toLowerCase()) ||
+      m.attendees.some(a => a.name.toLowerCase().includes(searchQuery.value.toLowerCase()))
+    
+    const matchesStatus = statusFilter.value === 'all' || m.status === statusFilter.value
+    
+    const matchesAssignee = !assigneeFilter.value || 
+      m.todos.some(t => t.assignee === assigneeFilter.value)
+    
+    return matchesSearch && matchesStatus && matchesAssignee
+  })
 })
+
+const allAssignees = computed(() => {
+  const assignees = new Set<string>()
+  meetings.value.forEach(m => {
+    m.todos.forEach(t => {
+      if (t.assignee) {
+        assignees.add(t.assignee)
+      }
+    })
+  })
+  return Array.from(assignees)
+})
+
+const changeStatus = (meeting: Meeting, newStatus: MeetingStatus) => {
+  meeting.status = newStatus
+  meeting.updatedAt = new Date().toISOString()
+  meeting.versionHistory.push({
+    version: meeting.version,
+    changedAt: meeting.updatedAt,
+    changedBy: '当前用户',
+    changes: `状态变更: ${statusLabels[meeting.status]}`
+  })
+  localStorage.setItem('meetings', JSON.stringify(meetings.value))
+}
+
+const duplicateMeeting = (meeting: Meeting) => {
+  const sameMeetings = meetings.value.filter(
+    m => m.title === meeting.title && 
+         m.date === meeting.date && 
+         m.time === meeting.time
+  )
+  const newVersion = sameMeetings.length > 0 ? Math.max(...sameMeetings.map(m => m.version)) + 1 : 1
+  
+  const newMeeting: Meeting = {
+    ...JSON.parse(JSON.stringify(meeting)),
+    id: `m${Date.now()}`,
+    version: newVersion,
+    status: 'draft',
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+    versionHistory: [{
+      version: newVersion,
+      changedAt: new Date().toISOString(),
+      changedBy: '当前用户',
+      changes: '复制会议创建新版本'
+    }]
+  }
+  
+  meetings.value.unshift(newMeeting)
+  localStorage.setItem('meetings', JSON.stringify(meetings.value))
+  alert(`已复制会议，新版本 v${newVersion}`)
+}
 
 const formatDate = (dateStr: string) => {
   const date = new Date(dateStr)
@@ -272,8 +348,15 @@ const saveMeeting = () => {
     todos: JSON.parse(JSON.stringify(props.todos)),
     minutes: generateMinutesWithTodos(),
     version: newVersion,
+    status: 'draft',
     createdAt: new Date().toISOString(),
-    updatedAt: new Date().toISOString()
+    updatedAt: new Date().toISOString(),
+    versionHistory: [{
+      version: newVersion,
+      changedAt: new Date().toISOString(),
+      changedBy: '当前用户',
+      changes: '创建会议'
+    }]
   }
   meetings.value.unshift(meeting)
   
@@ -375,16 +458,60 @@ loadMeetings()
             />
           </div>
 
+          <div class="space-y-2 mb-4">
+            <div class="grid grid-cols-2 gap-2">
+              <select
+                v-model="statusFilter"
+                class="px-3 py-1.5 text-sm border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent outline-none"
+              >
+                <option value="all">全部状态</option>
+                <option value="draft">草稿</option>
+                <option value="pending">待确认</option>
+                <option value="confirmed">已定稿</option>
+                <option value="archived">已归档</option>
+              </select>
+              <select
+                v-model="assigneeFilter"
+                class="px-3 py-1.5 text-sm border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent outline-none"
+              >
+                <option value="">全部负责人</option>
+                <option v-for="assignee in allAssignees" :key="assignee" :value="assignee">
+                  {{ assignee }}
+                </option>
+              </select>
+            </div>
+          </div>
+
           <div class="space-y-3 max-h-96 overflow-y-auto">
             <div
               v-for="meeting in filteredMeetings"
               :key="meeting.id"
-              class="p-3 bg-gray-50 rounded-lg hover:bg-gray-100 transition-colors cursor-pointer"
-              @click="openMeetingPreview(meeting)"
+              class="p-3 bg-gray-50 rounded-lg hover:bg-gray-100 transition-colors"
             >
-              <div class="flex items-center justify-between mb-2">
-                <span class="font-medium text-gray-800">{{ meeting.title }}</span>
-                <span class="text-xs text-gray-500">v{{ meeting.version }}</span>
+              <div class="flex items-start justify-between mb-2">
+                <div>
+                  <div class="flex items-center gap-2">
+                    <span class="font-medium text-gray-800">{{ meeting.title }}</span>
+                    <span class="text-xs text-gray-500">v{{ meeting.version }}</span>
+                  </div>
+                  <span
+                    :class="[
+                      'inline-block px-2 py-0.5 text-xs rounded-full mt-1',
+                      statusColors[meeting.status]
+                    ]"
+                  >
+                    {{ statusLabels[meeting.status] }}
+                  </span>
+                </div>
+                <div class="flex items-center gap-1">
+                  <button
+                    @click="duplicateMeeting(meeting)"
+                    class="p-1 text-gray-400 hover:text-blue-500 transition-colors"
+                    title="复制"
+                  >
+                    <FileText class="w-4 h-4" />
+                  </button>
+                </div>
               </div>
               <div class="flex items-center gap-2 text-xs text-gray-500">
                 <Calendar class="w-3 h-3" />
@@ -394,6 +521,12 @@ loadMeetings()
                 <User class="w-3 h-3" />
                 <span>{{ meeting.attendees.length }} 人参会</span>
               </div>
+              <button
+                @click="openMeetingPreview(meeting)"
+                class="mt-2 w-full text-xs text-blue-600 hover:text-blue-700"
+              >
+                查看详情
+              </button>
             </div>
 
             <div v-if="filteredMeetings.length === 0" class="text-center py-8 text-gray-400">
@@ -414,11 +547,22 @@ loadMeetings()
 
     <Teleport to="body">
       <div v-if="showPreviewModal && selectedMeeting" class="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-        <div class="bg-white rounded-lg shadow-xl max-w-3xl w-full max-h-[80vh] overflow-hidden">
+        <div class="bg-white rounded-lg shadow-xl max-w-4xl w-full max-h-[90vh] overflow-hidden">
           <div class="flex items-center justify-between px-4 py-3 border-b">
             <div>
-              <h3 class="font-medium text-gray-800">{{ selectedMeeting.title }}</h3>
-              <p class="text-sm text-gray-500">v{{ selectedMeeting.version }} · {{ formatDate(selectedMeeting.date) }} {{ selectedMeeting.time }}</p>
+              <div class="flex items-center gap-2">
+                <h3 class="font-medium text-gray-800">{{ selectedMeeting.title }}</h3>
+                <span class="text-xs text-gray-500">v{{ selectedMeeting.version }}</span>
+                <span
+                  :class="[
+                    'inline-block px-2 py-0.5 text-xs rounded-full',
+                    statusColors[selectedMeeting.status]
+                  ]"
+                >
+                  {{ statusLabels[selectedMeeting.status] }}
+                </span>
+              </div>
+              <p class="text-sm text-gray-500">{{ formatDate(selectedMeeting.date) }} {{ selectedMeeting.time }}</p>
             </div>
             <button
               @click="showPreviewModal = false; selectedMeeting = null"
@@ -427,10 +571,121 @@ loadMeetings()
               <X class="w-5 h-5" />
             </button>
           </div>
-          <div class="p-6 overflow-y-auto max-h-[calc(80vh-60px)]">
-            <div class="whitespace-pre-wrap text-gray-800 font-mono text-sm bg-gray-50 p-4 rounded-lg">
+          
+          <div class="flex border-b">
+            <button
+              @click="activeTab = 'minutes'"
+              :class="[
+                'px-4 py-2 text-sm font-medium transition-colors',
+                activeTab === 'minutes'
+                  ? 'text-blue-600 border-b-2 border-blue-600'
+                  : 'text-gray-500 hover:text-gray-700'
+              ]"
+            >
+              纪要内容
+            </button>
+            <button
+              @click="activeTab = 'todos'"
+              :class="[
+                'px-4 py-2 text-sm font-medium transition-colors',
+                activeTab === 'todos'
+                  ? 'text-blue-600 border-b-2 border-blue-600'
+                  : 'text-gray-500 hover:text-gray-700'
+              ]"
+            >
+              待办事项
+            </button>
+            <button
+              @click="activeTab = 'history'"
+              :class="[
+                'px-4 py-2 text-sm font-medium transition-colors',
+                activeTab === 'history'
+                  ? 'text-blue-600 border-b-2 border-blue-600'
+                  : 'text-gray-500 hover:text-gray-700'
+              ]"
+            >
+              版本历史
+            </button>
+          </div>
+          
+          <div class="p-6 overflow-y-auto max-h-[calc(90vh-120px)]">
+            <div v-if="activeTab === 'minutes'" class="whitespace-pre-wrap text-gray-800 font-mono text-sm bg-gray-50 p-4 rounded-lg">
               {{ selectedMeeting.minutes }}
             </div>
+            
+            <div v-else-if="activeTab === 'todos'" class="space-y-3">
+              <div
+                v-for="todo in selectedMeeting.todos"
+                :key="todo.id"
+                class="p-3 bg-gray-50 rounded-lg"
+              >
+                <div class="flex items-start justify-between">
+                  <div class="flex-1">
+                    <p class="font-medium text-gray-800">{{ todo.content }}</p>
+                    <div class="flex items-center gap-4 mt-1 text-sm text-gray-500">
+                      <span>负责人: {{ todo.assignee || '-' }}</span>
+                      <span>截止日期: {{ todo.deadline || '-' }}</span>
+                      <span :class="[
+                        'px-2 py-0.5 text-xs rounded-full',
+                        todo.priority === 'high' ? 'bg-red-100 text-red-700' :
+                        todo.priority === 'medium' ? 'bg-yellow-100 text-yellow-700' :
+                        'bg-green-100 text-green-700'
+                      ]">
+                        {{ todo.priority === 'high' ? '高' : todo.priority === 'medium' ? '中' : '低' }}
+                      </span>
+                    </div>
+                  </div>
+                  <span :class="[
+                    'px-2 py-1 text-xs rounded-full',
+                    todo.completed ? 'bg-green-100 text-green-700' : 'bg-gray-200 text-gray-600'
+                  ]">
+                    {{ todo.completed ? '已完成' : '待处理' }}
+                  </span>
+                </div>
+              </div>
+              <div v-if="selectedMeeting.todos.length === 0" class="text-center py-8 text-gray-400">
+                暂无待办事项
+              </div>
+            </div>
+            
+            <div v-else-if="activeTab === 'history'" class="space-y-3">
+              <div
+                v-for="(record, index) in selectedMeeting.versionHistory"
+                :key="index"
+                class="p-3 bg-gray-50 rounded-lg"
+              >
+                <div class="flex items-center justify-between mb-1">
+                  <span class="text-sm font-medium text-gray-700">v{{ record.version }}</span>
+                  <span class="text-xs text-gray-500">{{ formatDate(record.changedAt) }}</span>
+                </div>
+                <p class="text-sm text-gray-600">{{ record.changes }}</p>
+                <p class="text-xs text-gray-400 mt-1">修改人: {{ record.changedBy }}</p>
+              </div>
+              <div v-if="selectedMeeting.versionHistory.length === 0" class="text-center py-8 text-gray-400">
+                暂无版本历史
+              </div>
+            </div>
+          </div>
+          
+          <div class="px-4 py-3 border-t flex items-center justify-between">
+            <div class="flex items-center gap-2">
+              <select
+                :value="selectedMeeting.status"
+                @change="changeStatus(selectedMeeting, ($event.target as HTMLSelectElement).value as MeetingStatus)"
+                class="px-3 py-1.5 text-sm border border-gray-300 rounded-lg"
+              >
+                <option value="draft">草稿</option>
+                <option value="pending">待确认</option>
+                <option value="confirmed">已定稿</option>
+                <option value="archived">已归档</option>
+              </select>
+            </div>
+            <button
+              @click="duplicateMeeting(selectedMeeting)"
+              class="px-3 py-1.5 text-sm text-blue-600 bg-blue-50 rounded-lg hover:bg-blue-100 transition-colors"
+            >
+              复制会议
+            </button>
           </div>
         </div>
       </div>

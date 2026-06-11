@@ -1,13 +1,26 @@
 <script setup lang="ts">
 import { ref, watch, computed } from 'vue'
-import { Upload, FileText, Mic, File, Calendar, Clock, Users, Hash, CheckCircle, Trash2, Edit3 } from 'lucide-vue-next'
+import { Upload, FileText, Mic, File, Calendar, Clock, Users, Hash, CheckCircle, Trash2, Edit3, FolderOpen, ChevronRight, Check } from 'lucide-vue-next'
 import type { Speech, Attendee } from '@/types'
+
+interface ParsedMeeting {
+  title: string
+  date: string
+  time: string
+  topics: string[]
+  decisions: string[]
+  attendees: Attendee[]
+  speeches: Speech[]
+  rawText: string
+  confirmed: boolean
+}
 
 const emit = defineEmits<{
   (e: 'import', data: { speeches: Speech[], attendees: Attendee[], title: string, date: string, time: string, topics: string[], decisions: string[] }): void
+  (e: 'batch-import', meetings: ParsedMeeting[]): void
 }>()
 
-const importMethod = ref<'text' | 'file'>('text')
+const importMethod = ref<'text' | 'file' | 'batch'>('text')
 const rawText = ref('')
 const title = ref('')
 const date = ref(new Date().toISOString().split('T')[0])
@@ -16,6 +29,8 @@ const fileName = ref('')
 const topics = ref<string[]>([])
 const decisions = ref<string[]>([])
 const attendees = ref<Attendee[]>([])
+const batchMeetings = ref<ParsedMeeting[]>([])
+const showBatchPreview = ref(false)
 
 const hasRecognition = computed(() => {
   return title.value || topics.value.length > 0 || decisions.value.length > 0 || attendees.value.length > 0
@@ -33,6 +48,98 @@ const handleFileUpload = (event: Event) => {
     }
     reader.readAsText(file)
   }
+}
+
+const handleBatchFileUpload = (event: Event) => {
+  const target = event.target as HTMLInputElement
+  const files = target.files
+  if (!files || files.length === 0) return
+  
+  batchMeetings.value = []
+  let processedCount = 0
+  
+  for (let i = 0; i < files.length; i++) {
+    const file = files[i]
+    const reader = new FileReader()
+    reader.onload = (e) => {
+      const text = e.target?.result as string
+      const parsed = parseSingleMeeting(text, file.name)
+      batchMeetings.value.push(parsed)
+      processedCount++
+      
+      if (processedCount === files.length) {
+        showBatchPreview.value = true
+      }
+    }
+    reader.readAsText(file)
+  }
+}
+
+const parseSingleMeeting = (text: string, fileName: string): ParsedMeeting => {
+  const info = extractMeetingInfoReturn(text)
+  const topics = extractTopics(text)
+  const decisions = extractDecisions(text)
+  const speeches = parseSpeeches(text)
+  const attendees = extractAttendees(speeches)
+  
+  return {
+    title: info.title || fileName.replace(/\.[^/.]+$/, '') || '未命名会议',
+    date: info.date,
+    time: info.time,
+    topics,
+    decisions,
+    attendees,
+    speeches,
+    rawText: text,
+    confirmed: false
+  }
+}
+
+const extractMeetingInfoReturn = (text: string) => {
+  const dateMatch = text.match(/(\d{4})[\uFF0D\-](\d{1,2})[\uFF0D\-](\d{1,2})/) || 
+                    text.match(/(\d{4})年(\d{1,2})月(\d{1,2})日/)
+  const date = dateMatch 
+    ? `${dateMatch[1]}-${String(dateMatch[2]).padStart(2, '0')}-${String(dateMatch[3]).padStart(2, '0')}`
+    : new Date().toISOString().split('T')[0]
+  
+  const timeMatch = text.match(/(\d{1,2}):(\d{2})(?::(\d{2}))?/)
+  const time = timeMatch 
+    ? `${String(timeMatch[1]).padStart(2, '0')}:${timeMatch[2]}`
+    : '10:00'
+  
+  const titleMatch = text.match(/(会议主题|会议名称|主题)[\uff1a:]?\s*([^\n]+)/)
+  let title = ''
+  if (titleMatch) {
+    title = titleMatch[2].trim()
+  } else {
+    const meetingMatch = text.match(/(.+会议)/)
+    if (meetingMatch) {
+      title = meetingMatch[1].trim()
+    }
+  }
+  
+  return { date, time, title }
+}
+
+const toggleBatchConfirm = (index: number) => {
+  batchMeetings.value[index].confirmed = !batchMeetings.value[index].confirmed
+}
+
+const confirmAllBatch = () => {
+  batchMeetings.value.forEach(m => m.confirmed = true)
+}
+
+const processBatchMeeting = (meeting: ParsedMeeting) => {
+  emit('import', {
+    speeches: meeting.speeches,
+    attendees: meeting.attendees,
+    title: meeting.title,
+    date: meeting.date,
+    time: meeting.time,
+    topics: meeting.topics,
+    decisions: meeting.decisions
+  })
+  showBatchPreview.value = false
 }
 
 watch(rawText, (newText) => {
@@ -255,6 +362,20 @@ const loadExample = () => {
               <span>上传文件</span>
             </div>
           </button>
+          <button
+            @click="importMethod = 'batch'"
+            :class="[
+              'flex-1 py-3 px-4 rounded-lg border-2 font-medium transition-colors',
+              importMethod === 'batch'
+                ? 'border-blue-500 bg-blue-50 text-blue-700'
+                : 'border-gray-200 hover:border-gray-300 text-gray-600'
+            ]"
+          >
+            <div class="flex items-center justify-center gap-2">
+              <FolderOpen class="w-5 h-5" />
+              <span>批量导入</span>
+            </div>
+          </button>
         </div>
 
         <div class="space-y-4">
@@ -440,6 +561,137 @@ const loadExample = () => {
               >
                 <Trash2 class="w-3 h-3" />
               </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div v-if="importMethod === 'batch'" class="bg-white rounded-lg shadow-sm p-6">
+        <h3 class="font-medium text-gray-700 mb-4">批量导入会议记录</h3>
+        <input
+          type="file"
+          accept=".txt,.md"
+          multiple
+          @change="handleBatchFileUpload"
+          class="hidden"
+          id="batch-file-upload"
+        />
+        <label
+          for="batch-file-upload"
+          class="flex flex-col items-center justify-center w-full h-40 border-2 border-dashed border-gray-300 rounded-lg cursor-pointer hover:bg-gray-50 hover:border-blue-500 transition-colors"
+        >
+          <FolderOpen class="w-10 h-10 text-gray-400 mb-2" />
+          <span class="text-sm text-gray-600">点击或拖拽上传多个会议记录文件</span>
+          <span class="text-xs text-gray-400">支持 .txt, .md 格式，可多选</span>
+        </label>
+      </div>
+    </div>
+
+    <div v-if="showBatchPreview" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
+      <div class="bg-white rounded-lg shadow-xl max-w-3xl w-full max-h-[80vh] overflow-hidden">
+        <div class="flex items-center justify-between px-6 py-4 border-b">
+          <h3 class="text-lg font-medium text-gray-800">批量导入预览</h3>
+          <button
+            @click="showBatchPreview = false"
+            class="p-2 hover:bg-gray-100 rounded-lg transition-colors"
+          >
+            <X class="w-5 h-5 text-gray-500" />
+          </button>
+        </div>
+        
+        <div class="px-6 py-4 border-b flex items-center justify-between bg-gray-50">
+          <span class="text-sm text-gray-600">共 {{ batchMeetings.length }} 个会议记录</span>
+          <button
+            @click="confirmAllBatch"
+            class="px-3 py-1.5 text-sm text-blue-600 bg-blue-50 rounded-lg hover:bg-blue-100 transition-colors"
+          >
+            全选确认
+          </button>
+        </div>
+        
+        <div class="overflow-y-auto max-h-[50vh] p-4">
+          <div class="space-y-3">
+            <div
+              v-for="(meeting, index) in batchMeetings"
+              :key="index"
+              :class="[
+                'p-4 border-2 rounded-lg transition-colors',
+                meeting.confirmed
+                  ? 'border-green-400 bg-green-50'
+                  : 'border-gray-200 hover:border-gray-300'
+              ]"
+            >
+              <div class="flex items-start justify-between">
+                <div class="flex-1">
+                  <div class="flex items-center gap-2 mb-2">
+                    <span
+                      @click="toggleBatchConfirm(index)"
+                      :class="[
+                        'w-5 h-5 rounded-full border-2 flex items-center justify-center cursor-pointer transition-colors',
+                        meeting.confirmed
+                          ? 'bg-green-500 border-green-500'
+                          : 'border-gray-300'
+                      ]"
+                    >
+                      <Check v-if="meeting.confirmed" class="w-3 h-3 text-white" />
+                    </span>
+                    <h4 class="font-medium text-gray-800">{{ meeting.title }}</h4>
+                  </div>
+                  <div class="grid grid-cols-2 gap-2 text-sm text-gray-600">
+                    <div class="flex items-center gap-1">
+                      <Calendar class="w-4 h-4" />
+                      <span>{{ meeting.date }}</span>
+                    </div>
+                    <div class="flex items-center gap-1">
+                      <Clock class="w-4 h-4" />
+                      <span>{{ meeting.time }}</span>
+                    </div>
+                  </div>
+                  <div v-if="meeting.topics.length > 0" class="mt-2">
+                    <div class="text-xs text-gray-500 mb-1">议题</div>
+                    <div class="flex flex-wrap gap-1">
+                      <span
+                        v-for="(topic, ti) in meeting.topics.slice(0, 3)"
+                        :key="ti"
+                        class="px-2 py-0.5 text-xs bg-blue-100 text-blue-700 rounded"
+                      >
+                        {{ topic }}
+                      </span>
+                      <span v-if="meeting.topics.length > 3" class="text-xs text-gray-500">
+                        +{{ meeting.topics.length - 3 }}
+                      </span>
+                    </div>
+                  </div>
+                  <div v-if="meeting.decisions.length > 0" class="mt-2">
+                    <div class="text-xs text-gray-500 mb-1">决议</div>
+                    <div class="flex flex-wrap gap-1">
+                      <span
+                        v-for="(decision, di) in meeting.decisions.slice(0, 3)"
+                        :key="di"
+                        class="px-2 py-0.5 text-xs bg-green-100 text-green-700 rounded"
+                      >
+                        {{ decision }}
+                      </span>
+                      <span v-if="meeting.decisions.length > 3" class="text-xs text-gray-500">
+                        +{{ meeting.decisions.length - 3 }}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+                <button
+                  @click="processBatchMeeting(meeting)"
+                  :disabled="!meeting.confirmed"
+                  :class="[
+                    'flex items-center gap-1 px-3 py-2 rounded-lg font-medium transition-colors flex-shrink-0',
+                    meeting.confirmed
+                      ? 'bg-blue-600 text-white hover:bg-blue-700'
+                      : 'bg-gray-200 text-gray-500 cursor-not-allowed'
+                  ]"
+                >
+                  <ChevronRight class="w-4 h-4" />
+                  <span>处理</span>
+                </button>
+              </div>
             </div>
           </div>
         </div>

@@ -99,8 +99,15 @@ export const mockMeetings: Meeting[] = [
 | 补充测试用例 | 钱七 | 2024-01-22 | 高 |
 `,
     version: 1,
+    status: 'confirmed',
     createdAt: '2024-01-15T10:00:00Z',
     updatedAt: '2024-01-15T10:32:56Z',
+    versionHistory: [{
+      version: 1,
+      changedAt: '2024-01-15T10:32:56Z',
+      changedBy: '张三',
+      changes: '创建会议并定稿'
+    }],
   },
   {
     id: 'm2',
@@ -139,8 +146,15 @@ export const mockMeetings: Meeting[] = [
 |------|--------|----------|--------|
 `,
     version: 1,
+    status: 'archived',
     createdAt: '2024-01-10T14:00:00Z',
     updatedAt: '2024-01-10T15:00:00Z',
+    versionHistory: [{
+      version: 1,
+      changedAt: '2024-01-10T15:00:00Z',
+      changedBy: '张三',
+      changes: '创建会议'
+    }],
   },
   {
     id: 'm3',
@@ -177,7 +191,14 @@ export const mockMeetings: Meeting[] = [
 |------|--------|----------|--------|
 `,
     version: 1,
+    status: 'draft',
     createdAt: '2024-01-08T09:30:00Z',
     updatedAt: '2024-01-08T11:00:00Z',
+    versionHistory: [{
+      version: 1,
+      changedAt: '2024-01-08T11:00:00Z',
+      changedBy: '李四',
+      changes: '创建会议草稿'
+    }],
   },
 ]
